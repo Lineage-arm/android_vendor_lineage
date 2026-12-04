@@ -137,17 +137,22 @@ endif
 
 KERNEL_BUILD_TOOLS_PATH := $(BUILD_TOP)/prebuilts/kernel-build-tools/linux-x86
 ifeq ($(HOST_PREBUILT_TAG), linux-arm64)
-    KERNEL_BUILD_TOOLS_PATH := $(BUILD_TOP)/prebuilts/kernel-build-tools/linux_musl-arm64
-    KERNEL_HOST_C_LD_FLAGS_SYSROOT := --sysroot=$(BUILD_TOP)/prebuilts/kernel-build-tools/sysroots/aarch64-unknown-linux-musl --rtlib=compiler-rt
+    # Build kernel host programs against the distro's libelf and OpenSSL.
+    KERNEL_MAKE_FLAGS += HOSTCC="$(TARGET_KERNEL_CLANG_PATH)/bin/clang --target=aarch64-linux-gnu"
+    KERNEL_MAKE_FLAGS += HOSTCXX="$(TARGET_KERNEL_CLANG_PATH)/bin/clang++ --target=aarch64-linux-gnu"
+    KERNEL_MAKE_FLAGS += HOSTLDFLAGS="-fuse-ld=lld"
     KERNEL_MAKE_FLAGS += USERCFLAGS="--sysroot=/dev/null"
-else ifeq ($(TARGET_KERNEL_LIBC_SYSROOT_USE), host)
-    KERNEL_HOST_C_LD_FLAGS_SYSROOT :=
+    KERNEL_MAKE_FLAGS += LZ4=lz4 PAHOLE=pahole
 else
-    KERNEL_HOST_C_LD_FLAGS_SYSROOT := --sysroot=$(BUILD_TOP)/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8/sysroot
+    ifeq ($(TARGET_KERNEL_LIBC_SYSROOT_USE), host)
+        KERNEL_HOST_C_LD_FLAGS_SYSROOT :=
+    else
+        KERNEL_HOST_C_LD_FLAGS_SYSROOT := --sysroot=$(BUILD_TOP)/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8/sysroot
+    endif
+    KERNEL_MAKE_FLAGS += HOSTCFLAGS="$(KERNEL_HOST_C_LD_FLAGS_SYSROOT) -I$(KERNEL_BUILD_TOOLS_PATH)/include"
+    KERNEL_MAKE_FLAGS += HOSTLDFLAGS="$(KERNEL_HOST_C_LD_FLAGS_SYSROOT) -Wl,-rpath,$(KERNEL_BUILD_TOOLS_PATH)/lib64 -L $(KERNEL_BUILD_TOOLS_PATH)/lib64 -fuse-ld=lld --rtlib=compiler-rt"
+    KERNEL_MAKE_FLAGS += LZ4=$(KERNEL_BUILD_TOOLS_PATH)/bin/lz4 PAHOLE=$(KERNEL_BUILD_TOOLS_PATH)/bin/pahole
 endif
-
-KERNEL_MAKE_FLAGS += HOSTCFLAGS="$(KERNEL_HOST_C_LD_FLAGS_SYSROOT) -I$(KERNEL_BUILD_TOOLS_PATH)/include"
-KERNEL_MAKE_FLAGS += HOSTLDFLAGS="$(KERNEL_HOST_C_LD_FLAGS_SYSROOT) -Wl,-rpath,$(KERNEL_BUILD_TOOLS_PATH)/lib64 -L $(KERNEL_BUILD_TOOLS_PATH)/lib64 -fuse-ld=lld --rtlib=compiler-rt"
 
 TOOLS_PATH_OVERRIDE += PATH=$(BUILD_TOP)/prebuilts/tools-lineage/$(HOST_PREBUILT_TAG)/bin:$(BUILD_TOP)/prebuilts/build-tools/$(HOST_PREBUILT_TAG)/bin:$(TARGET_KERNEL_CLANG_PATH)/bin:$(BUILD_TOP)/prebuilts/rust-toolchain/$(HOST_PREBUILT_TAG)/$(TARGET_KERNEL_RUST_VERSION)/bin:$(BUILD_TOP)/prebuilts/clang-tools/$(HOST_PREBUILT_TAG)/bin:$$PATH
 
@@ -171,17 +176,11 @@ KERNEL_MAKE_CMD := $(BUILD_TOP)/prebuilts/build-tools/$(HOST_PREBUILT_TAG)/bin/m
 # Use LLVM's substitutes for GNU binutils
 KERNEL_MAKE_FLAGS += LLVM=1 LLVM_IAS=1
 
-# Pass prebuilt LZ4 path
-KERNEL_MAKE_FLAGS += LZ4=$(KERNEL_BUILD_TOOLS_PATH)/bin/lz4
-
 # Since Linux 4.16, flex and bison are required
 KERNEL_MAKE_FLAGS += LEX=$(BUILD_TOP)/prebuilts/build-tools/$(HOST_PREBUILT_TAG)/bin/flex
 KERNEL_MAKE_FLAGS += YACC=$(BUILD_TOP)/prebuilts/build-tools/$(HOST_PREBUILT_TAG)/bin/bison
 KERNEL_MAKE_FLAGS += M4=$(BUILD_TOP)/prebuilts/build-tools/$(HOST_PREBUILT_TAG)/bin/m4
 TOOLS_PATH_OVERRIDE += BISON_PKGDATADIR=$(BUILD_TOP)/prebuilts/build-tools/common/bison
-
-# Since Linux 5.10, pahole is required
-KERNEL_MAKE_FLAGS += PAHOLE=$(KERNEL_BUILD_TOOLS_PATH)/bin/pahole
 
 # Tell rust bindgen which libclang to parse the kernel headers with
 KERNEL_MAKE_FLAGS += LIBCLANG_PATH=$(TARGET_KERNEL_LIBCLANG_PATH)
